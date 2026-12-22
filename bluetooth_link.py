@@ -23,9 +23,11 @@ BASE = "-0000-1000-8000-00805f9b34fb"
 A2DP_SOURCE = "0000110a" + BASE
 A2DP_SINK = "0000110b" + BASE
 LE_AUDIO = "00001850" + BASE  # Published Audio Capabilities
-# What a phone may open here: music, its remote control, and LE Audio.
-ALLOWED = {A2DP_SOURCE, A2DP_SINK} | {
-    short + BASE for short in ("0000110c", "0000110d", "0000110e", "0000184e", "00001850")}
+HANDS_FREE = "0000111e" + BASE
+# What a phone may open here: music, its remote control, calls, and LE Audio.
+ALLOWED = {A2DP_SOURCE, A2DP_SINK, HANDS_FREE} | {
+    short + BASE for short in ("0000110c", "0000110d", "0000110e", "0000111f",
+                               "00001108", "00001112", "0000184e", "00001850")}
 
 VISIBLE_SECONDS = 180
 
@@ -211,6 +213,10 @@ class Bluetooth:
     def can_receive(self):
         """The sound server has offered itself to BlueZ as a speaker."""
         return A2DP_SINK in {str(u) for u in self.prop(self.adapter(), ADAPTER, "UUIDs", ())}
+
+    def can_call(self):
+        """The sound server has offered itself to BlueZ as a hands-free kit."""
+        return HANDS_FREE in {str(u) for u in self.prop(self.adapter(), ADAPTER, "UUIDs", ())}
 
     def power_on(self):
         self._set(self.adapter(), ADAPTER, "Powered", dbus.Boolean(True),

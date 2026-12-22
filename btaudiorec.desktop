@@ -5,4 +5,4 @@ Comment=Play a phone's sound on this device
 Exec=/usr/share/APPLaunch/bin/btaudiorec
 Icon=share/images/btaudiorec.png
 Terminal=false
-X-Gh0st-Permissions=network
+X-Gh0st-Permissions=network;mic

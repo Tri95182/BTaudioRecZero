@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """BTaudioRec: makes the CardputerZero a Bluetooth speaker.
 
-The sound server receives and plays the stream. This app makes the device
-visible, answers pairing, picks the output, and shows and controls playback.
+The sound server receives and plays the stream, and sends the microphone to the
+phone during a call. This app makes the device visible, answers pairing, picks
+the output, and shows and controls playback and calls.
 
 On a PC, one frame into a file:
     python3 app.py --fb /tmp/frame.raw --size 320x170 --once
@@ -18,13 +19,14 @@ from PIL import Image, ImageDraw, ImageFont
 import audio as au
 from audio import Audio
 from bluetooth_link import Bluetooth
+from calls import Calls
 from device import Keyboard, Link, Screen
 from status import Status, battery_icon, bluetooth_icon, network_icon
 
 # linux/input-event-codes.h
 ESC, ENTER, SPACE = 1, 28, 57
 KEY4, KEY5, KEY6, KEY7, KEY8 = 5, 6, 7, 8, 9
-Q, R, D, H, HELP = 16, 19, 32, 35, 138
+Q, R, D, H, M, HELP = 16, 19, 32, 35, 50, 138
 UP, DOWN = (103, 33), (108, 45)      # Fn+F and F, Fn+X and X
 LEFT, RIGHT = (105, 44), (106, 46)   # Fn+Z and Z, Fn+C and C
 CHIP_X = (49, 105, 161, 217, 273)    # the centres of keys 4 to 8
@@ -39,8 +41,13 @@ MISSING = {au.SPEAKER: "not found", au.HDMI: "no display", au.USB: "not plugged 
 HELP_LINES = (
     ("4", "Visible, to pair a phone"), ("5 6 7", "Previous, play, next"),
     ("8", "Choose the output"), ("F  X", "Volume up, down"),
-    ("R  D", "Reconnect, disconnect"), ("Q", "Quit, and disconnect"),
+    ("R  D", "Reconnect, disconnect"), ("M", "Mute the mic while it is live"),
+    ("Q", "Quit, and disconnect"),
 )
+
+
+CALL_WORDS = {"incoming": "Incoming call", "waiting": "Second call", "active": "On a call",
+              "dialing": "Calling…", "alerting": "Ringing…", "held": "On hold"}
 
 
 def load_font(size, bold=False):
@@ -64,6 +71,7 @@ class App:
         self._message_timer = self._draw_source = self._key_source = 0
         self.audio = Audio(self.changed)
         self.bt = Bluetooth(self.changed, self.say)
+        self.calls = Calls(self.changed, self.say)
         self.status = Status(self.changed)
 
     # Events
@@ -76,6 +84,7 @@ class App:
         self.status.start()
         self.audio.start()
         self.bt.start()
+        self.calls.start()
         self.changed()
 
     def open_keys(self):
@@ -122,6 +131,7 @@ class App:
                 self.status.start()
                 self.audio.start()
                 self.bt.reload()
+                self.calls.reload()
                 self.draw(whole=True)
         return self.link.sock is not None
 
@@ -156,8 +166,9 @@ class App:
     def _draw_soon(self):
         self._draw_source = 0
         if not self.paused:
-            # The screen stays on only while a person is pairing.
-            awake = bool(self.bt.question or self.bt.visible())
+            # The screen stays on only to pair, in a call, or while the phone hears.
+            awake = bool(self.bt.question or self.bt.visible() or self.calls.current()
+                         or self.audio.uplink is not None)
             if awake != self.awake:
                 self.awake = awake
                 self.link.send("awake", "1" if awake else "0")
@@ -172,6 +183,10 @@ class App:
                 self.bt.answer(True)
             elif not repeat and code in (ESC, KEY4):
                 self.bt.answer(False)
+            return
+        call = self.calls.current()
+        if call and self.call_key(code, repeat, call[1]):
+            self.changed()
             return
         if code in UP and self.page != "output":
             self.audio.step_volume(5)
@@ -205,11 +220,44 @@ class App:
             self.page = "output"
             current = self.audio.current()
             self.row = au.KINDS.index(current) if current else 0
+        elif code == M:
+            self.mute()
         elif code == R:
             self.bt.connect()
         elif code == D:
             self.bt.disconnect()
         self.changed()
+
+    def ringing(self, call):
+        return bool(call) and call[1] in ("incoming", "waiting")
+
+    def call_key(self, code, repeat, state):
+        """The keys a call changes. True when it took this one."""
+        if state in ("incoming", "waiting"):
+            if not repeat and code in (KEY8, ENTER):
+                self.calls.answer()
+            elif not repeat and code == KEY4:
+                self.calls.hang_up()
+            else:
+                return code in (KEY4, KEY8, ENTER)
+            return True
+        if self.page != "main":
+            return False
+        if code in LEFT or code in RIGHT:
+            self.audio.step_mic(5 if code in RIGHT else -5)
+        elif code not in (KEY4, KEY5, KEY6, KEY7, SPACE):
+            return False
+        elif repeat:
+            pass
+        elif code == KEY4:
+            self.calls.hang_up()
+        elif code in (KEY6, SPACE):
+            self.mute()
+        return True
+
+    def mute(self):
+        if not self.audio.toggle_mic():
+            self.say("The phone isn't listening now")
 
     def output_key(self, code):
         if code in UP:
@@ -262,12 +310,17 @@ class App:
         self.d.rectangle((0, 0, self.w, 18), fill=BAR)
         self.d.text((8, 9), "BTaudioRec", font=self.bold, fill=TEXT, anchor="lm")
         self.draw_status(img)
+        call = self.calls.current()
         if self.bt.question:
             self.draw_question()
+        elif self.ringing(call):
+            self.draw_call(call)
         elif self.page == "help":
             self.draw_help()
         elif self.page == "output":
             self.draw_output()
+        elif call:
+            self.draw_call(call)
         else:
             self.draw_main()
         if self.message:
@@ -348,6 +401,8 @@ class App:
             known = bt.known()
             self.centre(78, "R: reconnect %s" % bt.name(known) if known
                         else "Press 4 to pair one", self.font, DIM)
+        if self.audio.uplink is not None:  # an app on the phone has opened the microphone
+            tag, colour = ("Mic muted", WARN) if self.audio.mic_muted else ("Mic live", CRITICAL)
         if tag:
             self.tag(tag, colour)
         if self.audio.server:
@@ -377,6 +432,29 @@ class App:
             self.d.rounded_rectangle((left, y - 3, end, y + 3), 3, fill=ACCENT)
         self.d.text((self.w - 12, y), "Mute" if self.audio.muted else "%d%%" % level,
                     font=self.small, fill=DIM, anchor="rm")
+
+    def draw_call(self, call):
+        path, state = call
+        ringing = self.ringing(call)
+        self.tag("Call", OK)
+        self.centre(28, CALL_WORDS[state], self.font, ACCENT)
+        self.centre(50, self.calls.who(path), self.big)
+        if self.audio.uplink is None:
+            self.centre(78, "" if ringing else "Sound is on the phone", self.font, DIM)
+        elif not self.audio.mic:
+            self.centre(78, "No microphone found", self.font, WARN)
+        elif self.audio.mic_muted:
+            self.centre(78, "Mic muted", self.bold, WARN)
+        else:
+            self.centre(78, "Mic live, %d%%   Z  C" % self.audio.mic_level, self.bold, CRITICAL)
+        if self.audio.server:
+            self.draw_level()
+        if ringing:
+            self.chips("Reject", None, None, None, "Answer")
+        else:
+            live = self.audio.uplink is not None
+            self.chips("Hang up", None, ("Unmute" if self.audio.mic_muted else "Mute")
+                       if live else None, None, "Output")
 
     def draw_output(self):
         self.tag("Output", DIM)
@@ -413,12 +491,13 @@ class App:
     def draw_help(self):
         self.tag("Help", DIM)
         for i, (keys, text) in enumerate(HELP_LINES):
-            y = 31 + i * 17
+            y = 29 + i * 16
             self.d.text((14, y), keys, font=self.bold, fill=ACCENT, anchor="lm")
             self.d.text((72, y), text, font=self.font, fill=TEXT, anchor="lm")
         le = "ready" if self.bt.le_audio() else "not supported by this radio"
-        self.d.text((14, 138), "LE Audio: " + le, font=self.small, fill=DIM, anchor="lm")
-        self.d.text((14, 156), "Any key goes back", font=self.small, fill=FAINT, anchor="lm")
+        calls = "ready" if self.bt.can_call() else "not offered by the sound server"
+        self.d.text((14, 144), "Calls: " + calls, font=self.small, fill=DIM, anchor="lm")
+        self.d.text((14, 159), "LE Audio: " + le, font=self.small, fill=DIM, anchor="lm")
 
 
 def main():

@@ -15,6 +15,9 @@ It downloads this repo, builds the package on the device, installs it with
 apt and prints a report. For the report alone, end it with
 `| bash -s -- --check`.
 
+To set up and test the microphone for calls too, end it with
+`| bash -s -- --mic`.
+
 ## Use
 
 Open it, press 4, and pair from the phone within 3 minutes. Check that both
@@ -27,6 +30,7 @@ screens show the same code, then press 8.
 | 8 | Choose the output |
 | F, X | Volume up, down |
 | R, D | Reconnect, disconnect |
+| M | Mute or unmute the mic, while the phone listens |
 | H | Help |
 | Q | Quit, and disconnect the phone |
 
@@ -40,6 +44,24 @@ screens show the same code, then press 8.
 - LE Audio needs a radio with isochronous channels (Bluetooth 5.2, optional
   there). The built-in one hasn't got them, so sound comes over classic
   Bluetooth (A2DP). The app prefers a USB radio that offers LE Audio.
+
+## Calls (being tested)
+
+![A call: ringing, answered, mic live and muted](docs/calls.png)
+
+In a call the device is a hands-free kit: the caller plays on the chosen
+output, and the device's microphone goes to the phone. Press 8 to answer, 4 to
+reject or hang up, 6 to mute, Z and C for the mic's level.
+
+- Paired before version 0.3? Remove the device on the phone and pair again, so
+  the phone learns that it can take calls.
+- Call sound is phone quality both ways. Music comes back in full after.
+- With something in the 3.5 mm jack, the microphone is the jack's too. Plain
+  headphones have none, so the caller hears silence.
+- "Mic live" shows whenever the phone listens, for a call or another app.
+- A silent call can mean that the Bluetooth chip keeps call audio to itself.
+  Run the installer with `--mic`. For now that lasts until Bluetooth or the
+  device restarts.
 
 ## "Bluetooth audio isn't ready"
 

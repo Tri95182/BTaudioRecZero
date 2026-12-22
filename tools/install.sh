@@ -4,7 +4,11 @@
 #
 #   ssh -t USER@IP "curl -fsSL https://raw.githubusercontent.com/Tri95182/BTaudioRecZero/main/tools/install.sh | bash"
 #
-# Report only, without installing:  ... | bash -s -- --check
+# Options go after "bash -s --":
+#   --check   report only, without installing
+#   --mic     also set up and test the microphone for calls: sends call audio
+#             from the Bluetooth chip to Linux, and measures 3 seconds of the
+#             microphone's level. Nothing is recorded to a file.
 set -uo pipefail
 
 SRC_URL="https://github.com/Tri95182/BTaudioRecZero/archive/refs/heads/main.tar.gz"
@@ -51,6 +55,55 @@ install_app() {
     fi
 }
 
+# The built-in radio, not a USB one: hci0, usually.
+builtin_radio() {
+    local d
+    for d in /sys/class/bluetooth/hci*; do
+        [[ "$d" == *:* || ! -e "$d" ]] && continue
+        [[ "$(readlink -f "$d")" == */usb* ]] || { basename "$d"; return; }
+    done
+}
+
+# Where the Broadcom chip sends call audio: 00 its own pins, 01 Linux.
+# The answer's bytes: 01 1D FC, a status, then the five settings.
+routing() {
+    sudo hcitool -i "$1" cmd 0x3f 0x1d </dev/null 2>/dev/null |
+        awk '/^ / && $2 == "1D" && $3 == "FC" && $4 == "00" { print $5; exit }'
+}
+
+setup_mic() {
+    local radio route
+    section "Microphone for calls"
+    radio="$(builtin_radio)"
+    if [[ -z "$radio" ]]; then
+        echo "  no built-in radio found: turn on Bluetooth and run this again"
+    elif ! command -v hcitool >/dev/null; then
+        echo "  hcitool is missing: can't read the chip's setting"
+    else
+        route="$(routing "$radio")"
+        echo "  call audio goes to: ${route:-no answer} (01 is Linux, 00 is the chip's own pins)"
+        if [[ -n "$route" && "$route" != 01 ]]; then
+            # The setting Raspberry Pi's own pi-bluetooth package uses.
+            sudo hcitool -i "$radio" cmd 0x3f 0x1c 0x01 0x02 0x00 0x01 0x01 </dev/null >/dev/null 2>&1
+            echo "  changed to: $(routing "$radio") (until Bluetooth or the device restarts)"
+        fi
+    fi
+
+    if ! timeout 5 pactl info >/dev/null 2>&1; then
+        echo "  the sound server doesn't answer"
+        return
+    fi
+    echo "  microphone: $(pactl get-default-source)"
+    echo "  >>> Talk for 3 seconds..."
+    timeout 3 parecord --raw --format=s16le --channels=1 --rate=16000 </dev/null 2>/dev/null |
+        python3 -c '
+import array, sys
+a = array.array("h", sys.stdin.buffer.read(200000)[:96000])
+peak = max(map(abs, a), default=0) * 100 // 32768
+print("  heard nothing: no sound arrived" if not a else
+      "  loudest level: %d%%%s" % (peak, "" if peak > 2 else " (very quiet: is the mic muted?)"))'
+}
+
 report() {
     local show
     section "System"
@@ -71,6 +124,11 @@ report() {
             echo "  can receive audio: yes"
         else
             echo "  can receive audio: NO. Restart the device, then see the README"
+        fi
+        if grep -qi '0000111e-' <<<"$show"; then
+            echo "  can take calls: yes"
+        else
+            echo "  can take calls: NO. The sound server doesn't offer it"
         fi
     fi
 
@@ -96,7 +154,12 @@ report() {
 
 # In a function, so bash has read the whole script before anything runs.
 main() {
+    case "${1:-}" in
+        "" | --mic | --check) ;;
+        *) fail "unknown option: $1" ;;
+    esac
     [[ "${1:-}" == --check ]] || install_app
+    [[ "${1:-}" == --mic ]] && setup_mic
     report
 }
 main "$@"

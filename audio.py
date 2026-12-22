@@ -1,8 +1,9 @@
-"""Where the phone's sound plays, through pactl.
+"""Where the phone's sound plays, and the microphone it hears, through pactl.
 
 The sound server itself receives the Bluetooth stream and plays it on the
-default output. This module picks that output and sets its volume. It never
-opens a sound device.
+default output. During a call it also sends the default microphone to the phone.
+This module picks the output, and sets volumes and mute. It never opens a
+sound device and never records.
 """
 
 import json
@@ -12,7 +13,8 @@ from gi.repository import Gio, GLib
 SPEAKER, HDMI, USB = "speaker", "hdmi", "usb"
 KINDS = (SPEAKER, HDMI, USB)
 QUERY = ("pactl -f json info; echo @@; pactl -f json list sinks; echo @@; "
-         "pactl -f json list sink-inputs; echo @@; pactl -f json list cards")
+         "pactl -f json list sink-inputs; echo @@; pactl -f json list cards; echo @@; "
+         "pactl -f json list source-outputs; echo @@; pactl -f json list sources")
 NO_SINK = 0xFFFFFFFF
 
 
@@ -31,6 +33,17 @@ def is_bluetooth(stream):
     props = stream.get("properties", {})
     return (props.get("node.name", "").startswith("bluez_input.")
             or props.get("api.bluez5.profile", "").endswith("source"))
+
+
+def is_uplink(stream):
+    """The stream that carries the microphone to the phone."""
+    props = stream.get("properties", {})
+    return (props.get("node.name", "").startswith("bluez_output.")
+            or props.get("api.bluez5.profile", "") == "headset-audio-gateway")
+
+
+def percent(volume):
+    return max((int(v["value_percent"].rstrip("%")) for v in volume.values()), default=0)
 
 
 class Audio:
@@ -55,6 +68,10 @@ class Audio:
         self._moved = set()    # (stream, sink) already tried: never fight the server
         self._volume_busy = False
         self._volume_next = None
+        self.uplink = None     # the stream to the phone while it listens, else None
+        self.mic_muted = False
+        self.mic = ""          # the default microphone's name
+        self.mic_level = 0
 
     # Starting and stopping
 
@@ -95,7 +112,8 @@ class Audio:
             self._wait = min(self._wait * 2, 60)
             return
         # Not "client": each pactl of ours is one, and would wake us again.
-        if any(w in line for w in (" on sink ", " on sink-input ", " on card ", " on server ")):
+        if any(w in line for w in (" on sink ", " on sink-input ", " on card ", " on server ",
+                                " on source ", " on source-output ")):
             self._wait = 2
             if not self._timer:
                 self._timer = GLib.timeout_add(120, self._settled)
@@ -123,16 +141,32 @@ class Audio:
     def _read(self, out):
         self._busy = False
         try:
-            info, sinks, streams, cards = [json.loads(p) for p in out.split("@@")]
+            info, sinks, streams, cards, uplinks, mics = [
+                json.loads(p) for p in out.split("@@")]
+            self._take_mic(info, uplinks, mics)
             self._take(info, sinks, streams, cards)
             self.server = True
         except (ValueError, KeyError, TypeError, AttributeError):
             self.server = False
-            self.sinks, self.cards = {}, {}
+            self.sinks, self.cards, self.uplink = {}, {}, None
         self.changed()
         if self._again:
             self._again = False
             self.refresh()
+
+    def _take_mic(self, info, uplinks, mics):
+        # What the server says now, never what was asked for: a mute sign that
+        # is wrong is worse than none.
+        stream = next((s for s in uplinks if is_uplink(s)), None)
+        self.uplink = stream["index"] if stream else None
+        self.mic_muted = bool(stream and stream["mute"])
+        self.mic = info.get("default_source_name") or ""
+        mic = next((m for m in mics if m["name"] == self.mic), None)
+        if not mic or self.mic.endswith(".monitor"):
+            self.mic = ""  # a monitor hears the speaker, not a person
+        else:
+            self.mic_level = percent(mic["volume"])
+            self.mic_muted = self.mic_muted or bool(mic["mute"] and stream)
 
     def _take(self, info, sinks, streams, cards):
         self.default = info["default_sink_name"]
@@ -156,8 +190,7 @@ class Audio:
         if now:
             self.muted = bool(now["mute"])
             if not self._volume_busy:
-                levels = [int(v["value_percent"].rstrip("%")) for v in now["volume"].values()]
-                self.volume = max(levels, default=0)
+                self.volume = percent(now["volume"])
 
         if self._want in by_kind:
             kind, self._want = self._want, None
@@ -214,6 +247,26 @@ class Audio:
             self._run(["pactl", "set-card-profile", card, profile], lambda _: self.refresh())
             return True
         return False
+
+    # The microphone
+
+    def toggle_mic(self):
+        """Mutes or unmutes what the phone hears. False when it isn't listening."""
+        if self.uplink is None:
+            return False
+        script = 'pactl set-source-output-mute "$1" "$2"'
+        if self.mic_muted and self.mic:  # it may be the microphone itself that is off
+            script += '; pactl set-source-mute "$3" 0'
+        self._run(["sh", "-c", script, "sh", str(self.uplink), "0" if self.mic_muted else "1",
+                   self.mic], lambda _: self.refresh())
+        return True
+
+    def step_mic(self, by):
+        if self.mic:
+            self.mic_level = max(0, min(100, self.mic_level + by))
+            self._run(["pactl", "set-source-volume", self.mic, "%d%%" % self.mic_level],
+                      lambda _: self.refresh())
+            self.changed()
 
     # Volume
 
