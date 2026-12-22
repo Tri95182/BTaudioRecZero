@@ -5,9 +5,15 @@
 Makes the CardputerZero a Bluetooth speaker. The sound plays on the built-in
 speaker, the 3.5 mm jack, HDMI or a USB sound card.
 
-## Install
+## Install or update
 
-    sudo apt install ./btaudiorec_0.1.0_all.deb
+From a computer on the same network, with SSH turned on:
+
+    ssh -t USER@IP "curl -fsSL https://raw.githubusercontent.com/Tri95182/BTaudioRecZero/main/tools/install.sh | bash"
+
+It downloads this repo, builds the package on the device, installs it with
+apt and prints a report. For the report alone, end it with
+`| bash -s -- --check`.
 
 ## Use
 
