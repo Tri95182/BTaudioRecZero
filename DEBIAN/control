@@ -1,0 +1,12 @@
+Package: btaudiorec
+Version: 0.1.0
+Architecture: all
+Maintainer: Tri95182 <Tri95182@users.noreply.github.com>
+Depends: python3 (>= 3.11), python3-dbus, python3-gi, python3-pil, fonts-dejavu-core, pulseaudio-utils, bluez, libspa-0.2-bluetooth
+Section: APPLaunch
+Priority: optional
+Homepage: https://github.com/Tri95182/BTaudioRecZero
+Description: Bluetooth audio receiver for the CardputerZero
+ Makes the CardputerZero a Bluetooth speaker. Pair a phone or a computer
+ and its sound plays on the built-in speaker, the 3.5 mm jack, HDMI or a
+ USB sound card. Shows the track, and controls playback and volume.
