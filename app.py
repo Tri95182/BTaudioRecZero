@@ -19,6 +19,7 @@ import audio as au
 from audio import Audio
 from bluetooth_link import Bluetooth
 from device import Keyboard, Link, Screen
+from status import Status, battery_icon, bluetooth_icon, network_icon
 
 # linux/input-event-codes.h
 ESC, ENTER, SPACE = 1, 28, 57
@@ -31,6 +32,7 @@ CHIP_X = (49, 105, 161, 217, 273)    # the centres of keys 4 to 8
 BG, BAR, CARD = (11, 13, 18), (22, 26, 36), (28, 34, 48)
 TEXT, DIM, FAINT = (240, 243, 248), (152, 162, 180), (92, 101, 118)
 ACCENT, OK, WARN = (86, 156, 255), (74, 210, 149), (255, 184, 77)
+CRITICAL = (255, 92, 92)
 
 LABELS = {au.SPEAKER: "Speaker / 3.5mm", au.HDMI: "HDMI", au.USB: "USB audio"}
 MISSING = {au.SPEAKER: "not found", au.HDMI: "no display", au.USB: "not plugged in"}
@@ -62,6 +64,7 @@ class App:
         self._message_timer = self._draw_source = self._key_source = 0
         self.audio = Audio(self.changed)
         self.bt = Bluetooth(self.changed, self.say)
+        self.status = Status(self.changed)
 
     # Events
 
@@ -70,6 +73,7 @@ class App:
         if self.link.sock:
             GLib.unix_fd_add_full(GLib.PRIORITY_DEFAULT, self.link.sock.fileno(),
                                   GLib.IOCondition.IN | GLib.IOCondition.HUP, self.on_link)
+        self.status.start()
         self.audio.start()
         self.bt.start()
         self.changed()
@@ -105,6 +109,7 @@ class App:
                 # The sound server plays on: only this screen and its helper stop.
                 self.paused = True
                 self.close_keys()
+                self.status.stop()
                 self.audio.stop()
                 self.link.send("paused")
             elif fields[0] == "resume" and self.paused:
@@ -114,6 +119,7 @@ class App:
                 except OSError:
                     self.quit()
                     return False
+                self.status.start()
                 self.audio.start()
                 self.bt.reload()
                 self.draw(whole=True)
@@ -124,6 +130,7 @@ class App:
         return False
 
     def stop(self):
+        self.status.stop()
         self.audio.stop()
         self.bt.stop()
         self.close_keys()
@@ -254,6 +261,7 @@ class App:
         self.d = ImageDraw.Draw(img)
         self.d.rectangle((0, 0, self.w, 18), fill=BAR)
         self.d.text((8, 9), "BTaudioRec", font=self.bold, fill=TEXT, anchor="lm")
+        self.draw_status(img)
         if self.bt.question:
             self.draw_question()
         elif self.page == "help":
@@ -269,6 +277,35 @@ class App:
             self.d.rounded_rectangle((12, 106, self.w - 13, 130), 8, fill=ACCENT)
             self.d.text((self.w / 2, 118), text, font=self.font, fill=BG, anchor="mm")
         self.screen.show(img, whole)
+
+    def tag(self, text, fill):
+        """The page's own word, after the title."""
+        x = 8 + self.bold.getlength("BTaudioRec") + 9
+        self.d.text((x, 9), text, font=self.small, fill=fill, anchor="lm")
+
+    def draw_status(self, img):
+        """The device, from the right: clock, battery, network, Bluetooth."""
+        clock, battery, network = self.status.now or ("", None, None)
+        x = self.w - 7
+        if clock:
+            self.d.text((x, 9), clock, font=self.small, fill=TEXT, anchor="rm")
+            x -= self.small.getlength(clock) + 8
+        if battery:
+            level, charging = battery
+            self.d.text((x, 9), "%d%%" % level, font=self.small, anchor="rm",
+                        fill=CRITICAL if level <= 5 and not charging else TEXT)
+            x -= self.small.getlength("%d%%" % level) + 3
+            x = self.icon(img, battery_icon(level, charging, TEXT, BAR, WARN, CRITICAL, OK), x)
+        x = self.icon(img, network_icon(network, TEXT, FAINT), x)
+        on = self.bt.powered()
+        self.icon(img, bluetooth_icon(ACCENT if on and self.bt.source() else
+                                      TEXT if on else FAINT), x)
+
+    def icon(self, img, icon, right):
+        """Draws an icon that ends at `right`. Gives where the next one ends."""
+        left = int(right) - icon.width
+        img.paste(icon, (left, 9 - icon.height // 2), icon)
+        return left - 7
 
     def problem(self):
         """What stops this from working, and what to do about it."""
@@ -312,7 +349,7 @@ class App:
             self.centre(78, "R: reconnect %s" % bt.name(known) if known
                         else "Press 4 to pair one", self.font, DIM)
         if tag:
-            self.d.text((self.w - 8, 9), tag, font=self.small, fill=colour, anchor="rm")
+            self.tag(tag, colour)
         if self.audio.server:
             self.draw_level()
         off = not problem and not bt.visible()
@@ -342,7 +379,7 @@ class App:
                     font=self.small, fill=DIM, anchor="rm")
 
     def draw_output(self):
-        self.d.text((self.w - 8, 9), "Output", font=self.small, fill=DIM, anchor="rm")
+        self.tag("Output", DIM)
         for i, kind in enumerate(au.KINDS):
             y = 26 + i * 38
             ready = self.audio.ready(kind)
@@ -364,7 +401,7 @@ class App:
 
     def draw_question(self):
         q = self.bt.question
-        self.d.text((self.w - 8, 9), "Pairing", font=self.small, fill=ACCENT, anchor="rm")
+        self.tag("Pairing", ACCENT)
         self.centre(28, q.name, self.big)
         if q.code:
             self.centre(56, "Same code on the phone?", self.font, DIM)
@@ -374,7 +411,7 @@ class App:
         self.chips("No", None, None, None, "Yes")
 
     def draw_help(self):
-        self.d.text((self.w - 8, 9), "Help", font=self.small, fill=DIM, anchor="rm")
+        self.tag("Help", DIM)
         for i, (keys, text) in enumerate(HELP_LINES):
             y = 31 + i * 17
             self.d.text((14, y), keys, font=self.bold, fill=ACCENT, anchor="lm")

@@ -30,6 +30,9 @@ screens show the same code, then press 8.
 | H | Help |
 | Q | Quit, and disconnect the phone |
 
+- The top bar shows Bluetooth (blue while a phone is connected), the network,
+  the battery and the clock. The clock is 12 or 24 hour as Gh0st OS is set,
+  and 24 hour on stock.
 - The speaker and the jack are one output: the hardware switches to the jack
   when something is plugged in.
 - USB means a USB sound card or headset plugged into the device.
@@ -58,4 +61,4 @@ restart the device. If it stays, WirePlumber is waiting for a desktop login
 The checker is in the [Gh0st app skills](https://github.com/therezor/CardPuterZeroOS/releases/latest/download/gh0st-app-skills.zip).
 Unzip them into `.claude/`, then:
 
-    python3 .claude/skills/gh0st-app/tools/gh0st-app-check . btaudiorec_0.1.0_all.deb
+    python3 .claude/skills/gh0st-app/tools/gh0st-app-check . btaudiorec_0.2.0_all.deb
