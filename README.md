@@ -58,6 +58,10 @@ reject or hang up, 6 to mute, Z and C for the mic's level.
 - Call sound is phone quality both ways. Music comes back in full after.
 - With something in the 3.5 mm jack, the microphone is the jack's too. Plain
   headphones have none, so the caller hears silence.
+- With a computer, choose the device as the sound input there. "Mic live" shows
+  once an app on the computer uses the microphone. M only mutes it.
+- "Connected without the mic" means that the other side opened sound only.
+  Remove the device there, and pair again.
 - "Mic live" shows whenever the phone listens, for a call or another app.
 - A silent call can mean that the Bluetooth chip keeps call audio to itself.
   Run the installer with `--mic`. For now that lasts until Bluetooth or the

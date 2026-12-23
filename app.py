@@ -272,8 +272,14 @@ class App:
         return True
 
     def mute(self):
-        if not self.audio.toggle_mic():
-            self.say("The phone isn't listening now")
+        if self.audio.toggle_mic():
+            return
+        if not self.bt.source():
+            self.say("Nothing is connected")
+        elif self.calls.linked() is False:
+            self.say("Connected without the mic. Pair again")
+        else:
+            self.say("Nothing is using the mic yet")
 
     def output_key(self, code):
         if code in UP:

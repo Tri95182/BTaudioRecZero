@@ -25,6 +25,7 @@ class Calls:
         self.bus = None
         self.owner = None
         self.calls = {}  # path -> properties
+        self.gateways = set()  # phones and computers connected for calls
 
     def start(self):
         try:
@@ -42,7 +43,7 @@ class Calls:
         self.reload()
 
     def reload(self):
-        self.calls = {}
+        self.calls, self.gateways = {}, set()
         if self.owner:
             self._objects(ROOT, self._gateways)
         self.changed()
@@ -54,7 +55,7 @@ class Calls:
     def _gateways(self, objects):
         for path, ifaces in objects.items():
             if GATEWAY in ifaces:
-                self._objects(str(path), self._take)
+                self._added(path, ifaces)
 
     def _take(self, objects):
         for path, ifaces in objects.items():
@@ -65,10 +66,13 @@ class Calls:
             self.calls[str(path)] = dict(ifaces[CALL])
             self.changed()
         elif GATEWAY in ifaces:
+            self.gateways.add(str(path))
             self._objects(str(path), self._take)
 
     def _removed(self, path, ifaces):
         path = str(path)
+        if GATEWAY in ifaces:
+            self.gateways.discard(path)
         gone = [p for p in self.calls if p == path or p.startswith(path + "/")]
         for p in gone:
             del self.calls[p]
@@ -79,6 +83,10 @@ class Calls:
         if str(iface) == CALL and str(path) in self.calls:
             self.calls[str(path)].update(new)
             self.changed()
+
+    def linked(self):
+        """Something is connected for calls, so it can use the microphone. None: can't tell."""
+        return bool(self.gateways) if self.owner else None
 
     def _state(self, path):
         return str(self.calls[path].get("State", ""))
