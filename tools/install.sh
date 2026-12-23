@@ -9,9 +9,11 @@
 #   --mic     also set up and test the microphone for calls: sends call audio
 #             from the Bluetooth chip to Linux, and measures 3 seconds of the
 #             microphone's level. Nothing is recorded to a file.
+#
+# BRANCH=name before "bash" installs that branch, to test it.
 set -uo pipefail
 
-SRC_URL="https://github.com/Tri95182/BTaudioRecZero/archive/refs/heads/main.tar.gz"
+SRC_URL="https://github.com/Tri95182/BTaudioRecZero/archive/refs/heads/${BRANCH:-main}.tar.gz"
 APP=/usr/share/APPLaunch/apps/btaudiorec/app.py
 tmp=""
 
