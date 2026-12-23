@@ -26,6 +26,9 @@ tar -cf - --exclude ./DEBIAN --exclude ./build-deb.sh --exclude ./README.md --ex
   --exclude ./icon.png --exclude "./*.desktop" --exclude "./*.deb" \
   --exclude ./.git --exclude ./.claude --exclude ./docs --exclude ./tools --exclude ./.gitignore --exclude ./frames --exclude __pycache__ \
   --exclude ./.venv --exclude .DS_Store --exclude "./*.md" . | tar -xf - -C "$app"
+# The top bar shows it.
+echo "Version: $ver" > "$app/VERSION"
+chmod 0644 "$app/VERSION"
 install -m 0644 icon.png "$root/usr/share/APPLaunch/share/images/$pkg.png"
 cat > "$root/usr/share/APPLaunch/bin/$pkg" <<SH
 #!/bin/sh

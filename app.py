@@ -10,6 +10,7 @@ On a PC, one frame into a file:
 """
 
 import argparse
+import os
 import signal
 import sys
 
@@ -50,6 +51,20 @@ CALL_WORDS = {"incoming": "Incoming call", "waiting": "Second call", "active": "
               "dialing": "Calling…", "alerting": "Ringing…", "held": "On hold"}
 
 
+def version():
+    """From the package's control file: build-deb.sh copies the number to VERSION."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    for name in ("VERSION", "DEBIAN/control"):
+        try:
+            with open(os.path.join(here, name)) as f:
+                for line in f:
+                    if line.startswith("Version: "):
+                        return line.split()[1]
+        except OSError:
+            continue
+    return ""
+
+
 def load_font(size, bold=False):
     name = "DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf"
     try:
@@ -61,8 +76,9 @@ def load_font(size, bold=False):
 class App:
     def __init__(self, screen, keyboard, link, loop):
         self.screen, self.keyboard, self.link, self.loop = screen, keyboard, link, loop
-        self.small, self.font = load_font(11), load_font(13)
+        self.tiny, self.small, self.font = load_font(10), load_font(11), load_font(13)
         self.bold, self.big, self.huge = load_font(13, True), load_font(18, True), load_font(30, True)
+        self.version = version()
         self.page = "main"
         self.row = 0
         self.message = ""
@@ -309,6 +325,7 @@ class App:
         self.d = ImageDraw.Draw(img)
         self.d.rectangle((0, 0, self.w, 18), fill=BAR)
         self.d.text((8, 9), "BTaudioRec", font=self.bold, fill=TEXT, anchor="lm")
+        self.d.text((self.version_x(), 9), self.version, font=self.tiny, fill=DIM, anchor="lm")
         self.draw_status(img)
         call = self.calls.current()
         if self.bt.question:
@@ -331,9 +348,12 @@ class App:
             self.d.text((self.w / 2, 118), text, font=self.font, fill=BG, anchor="mm")
         self.screen.show(img, whole)
 
+    def version_x(self):
+        return 8 + self.bold.getlength("BTaudioRec") + 5
+
     def tag(self, text, fill):
-        """The page's own word, after the title."""
-        x = 8 + self.bold.getlength("BTaudioRec") + 9
+        """The page's own word, after the version. About 50 pixels are free."""
+        x = self.version_x() + self.tiny.getlength(self.version) + 7
         self.d.text((x, 9), text, font=self.small, fill=fill, anchor="lm")
 
     def draw_status(self, img):
@@ -402,7 +422,7 @@ class App:
             self.centre(78, "R: reconnect %s" % bt.name(known) if known
                         else "Press 4 to pair one", self.font, DIM)
         if self.audio.uplink is not None:  # an app on the phone has opened the microphone
-            tag, colour = ("Mic muted", WARN) if self.audio.mic_muted else ("Mic live", CRITICAL)
+            tag, colour = ("Mic off", WARN) if self.audio.mic_muted else ("Mic live", CRITICAL)
         if tag:
             self.tag(tag, colour)
         if self.audio.server:

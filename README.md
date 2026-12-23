@@ -34,7 +34,7 @@ screens show the same code, then press 8.
 | H | Help |
 | Q | Quit, and disconnect the phone |
 
-- The top bar shows Bluetooth (blue while a phone is connected), the network,
+- The top bar shows the app's version, Bluetooth (blue while a phone is connected), the network,
   the battery and the clock. The clock is 12 or 24 hour as Gh0st OS is set,
   and 24 hour on stock.
 - The speaker and the jack are one output: the hardware switches to the jack
